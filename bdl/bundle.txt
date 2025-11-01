@@ -1,0 +1,96 @@
+// Author: Yael
+// Source file: Program.cs
+using System.CommandLine;
+using System.CommandLine.Invocation;
+using System.IO;
+using System.Linq;
+var languageOption = new Option<string[]>(
+    "--language",
+    description: "List of programming languages to include. Use 'all' to include all files.");
+languageOption.AddAlias("-l");
+var outputOption = new Option<FileInfo>(
+    "--output",
+    description: "Output file path and name")
+{
+    IsRequired = true
+};
+outputOption.AddAlias("-o");
+var noteOption = new Option<bool>(
+    "--note",
+    description: "Include source file paths as comments in the bundle.");
+var sortOption = new Option<string>(
+    "--sort",
+    description: "Sort files by name (default) or type.");
+sortOption.AddAlias("-s");
+var removeEmptyLinesOption = new Option<bool>(
+    "--remove-empty-lines",
+    description: "Remove empty lines from code before adding to the bundle.");
+var authorOption = new Option<string>(
+    "--author",
+    description: "Include the author's name as a comment at the top of the bundle.");
+var bundleCommand = new Command("bundle", "Bundle code files into a single file");
+bundleCommand.AddOption(languageOption);
+bundleCommand.AddOption(outputOption);
+bundleCommand.AddOption(noteOption);
+bundleCommand.AddOption(sortOption);
+bundleCommand.AddOption(removeEmptyLinesOption);
+bundleCommand.AddOption(authorOption);
+// פונקציה שמסננת קבצים לפי השפות שבחר המשתמש
+bool IsValidFile(string file, string[] languages)
+{
+    // אם נבחר 'all', כל הקבצים ייכללו
+    if (languages.Contains("all"))
+    {
+        return true;
+    }
+    // רשימת סיומות לקבצים של שפות תכנות (לדוגמה: C#, Java, Python)
+    var validExtensions = new[] { ".cs", ".java", ".py" };
+    // אם קובץ בעל סיומת שתואמת לרשימה
+    return validExtensions.Contains(Path.GetExtension(file).ToLower());
+}
+bundleCommand.SetHandler((string[] language, FileInfo output, bool note, string sort, bool removeEmptyLines, string author) =>
+{
+    try
+    {
+        var filesToBundle = Directory.GetFiles(Directory.GetCurrentDirectory())
+                                     .Where(file => IsValidFile(file, language));
+        if (sort == "type")
+        {
+            filesToBundle = filesToBundle.OrderBy(file => Path.GetExtension(file));
+        }
+        else
+        {
+            filesToBundle = filesToBundle.OrderBy(file => file);
+        }
+        using var stream = File.Create(output.FullName);
+        using var writer = new StreamWriter(stream);
+        if (author != null)
+        {
+            writer.WriteLine($"// Author: {author}");
+        }
+        if (note)
+        {
+            foreach (var file in filesToBundle)
+            {
+                writer.WriteLine($"// Source file: {Path.GetRelativePath(Directory.GetCurrentDirectory(), file)}");
+            }
+        }
+        foreach (var file in filesToBundle)
+        {
+            var code = File.ReadAllText(file);
+            if (removeEmptyLines)
+            {
+                code = string.Join("\n", code.Split('\n').Where(line => !string.IsNullOrWhiteSpace(line)));
+            }
+            writer.WriteLine(code);
+        }
+        Console.WriteLine($"Bundle created at {output.FullName}");
+    }
+    catch (Exception ex)
+    {
+        Console.WriteLine($"Error: {ex.Message}");
+    }
+}, languageOption, outputOption, noteOption, sortOption, removeEmptyLinesOption, authorOption);
+var rootCommand = new RootCommand("Bundle CLI Tool");
+rootCommand.AddCommand(bundleCommand);
+await rootCommand.InvokeAsync(args);
